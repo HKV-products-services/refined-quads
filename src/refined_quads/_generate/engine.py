@@ -314,12 +314,12 @@ def _remove_cells(
     water: WaterAreas,
     existing: Existing | None,
 ) -> list[list[int]]:
-    """Clip the finished mesh: water with MeshKernel, and for refine the old footprint.
+    """Clip the finished mesh: water with MeshKernel's rules, and for refine the old footprint.
 
     Generate clips the whole mesh, like generating without water and clipping with
-    MeshKernel afterwards. Refine clips only new cells: MeshKernel gets the water
-    within the area of the new cells, and a new cell in a partly filled old square
-    goes when it does not lie completely within the old cells.
+    MeshKernel afterwards. Refine clips only new cells: only the water within the area
+    of the new cells counts, and a new cell in a partly filled old square goes when it
+    does not lie completely within the old cells.
     """
     polygons = list(water.geometries)
     if existing is None:

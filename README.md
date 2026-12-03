@@ -40,8 +40,7 @@ pip install refined-quads
 ```
 
 or, in a uv project, `uv add refined-quads`. All dependencies come as wheels; no separate
-GDAL installation is needed. The package is tested on Windows and Linux; on macOS the
-MeshKernel wheel needs OpenMP from Homebrew (`brew install libomp`).
+GDAL installation is needed. The package is tested on Windows and Linux.
 
 ## Development
 

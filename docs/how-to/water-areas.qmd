@@ -24,10 +24,12 @@ river = rotate(box(155_000, 463_105, 155_320, 463_135), 12, origin="centroid")
 
 ## Cut out cell by cell
 
-`generate` first makes the whole mesh and then removes cells with MeshKernel, exactly as
-the model-building workflow does (hydrolib's `mesh2d_clip`): the water polygons are
-merged, each part is clipped with MeshKernel's mesh deletion, and hanging edges are
-removed. The **water removal rule** decides which cells go:
+`generate` first makes the whole mesh and then removes cells with the rules of
+MeshKernel's mesh deletion, so the result is the same as clipping in the model-building
+workflow (hydrolib's `mesh2d_clip`): the water polygons are merged and the parts are
+clipped one after the other. refined-quads applies these rules itself, on only the cells
+around each part, so it does not need MeshKernel and stays fast with hundreds of water
+areas in a mesh of millions of cells. The **water removal rule** decides which cells go:
 
 | Rule | A cell is removed when | MeshKernel option |
 | --- | --- | --- |
@@ -64,8 +66,9 @@ print(
 )
 ```
 
-MeshKernel keeps nodes and edges and derives the cells from them again, so a single
-removed cell whose neighbours all remain comes back. Assign bed levels after all changes to the mesh (see [Use the mesh in D-HYDRO](d-hydro.qmd)).
+As in MeshKernel, an edge goes only when all cells next to it would go, and the cells are
+derived from the remaining edges, so a single removed cell whose neighbours all remain
+comes back. Assign bed levels after all changes to the mesh (see [Use the mesh in D-HYDRO](d-hydro.qmd)).
 
 ## Small water areas stay cells
 

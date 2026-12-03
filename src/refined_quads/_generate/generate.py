@@ -61,8 +61,9 @@ def generate(
         Polygons where no cells are kept, because the 1D network carries the flow
         there. Giving water areas applies them.
     water_removal : {"centre", "inside", "touches"}
-        Water removal rule, applied cell by cell to the finished mesh, as clipping
-        with MeshKernel does: a cell is removed when its circumcentre (triangle) or
+        Water removal rule, applied cell by cell to the finished mesh with the rules
+        of MeshKernel's mesh deletion (clipping in the model workflow); MeshKernel
+        itself is not needed. A cell is removed when its circumcentre (triangle) or
         centroid lies in water (``"centre"``, default, MeshKernel's
         ``FACES_WITH_INCLUDED_CIRCUMCENTERS``), only when it lies completely in water
         (``"inside"``), or as soon as it touches water (``"touches"``). The remaining

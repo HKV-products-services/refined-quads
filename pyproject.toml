@@ -29,7 +29,6 @@ dependencies = [
     "netCDF4>=1.6",
     "pyogrio>=0.7",
     "pyproj>=3.6",
-    "meshkernel>=8.3",
 ]
 
 [project.urls]
@@ -51,6 +50,8 @@ dev = [
     # pytest-benchmark 5.3.1 works with pytest>=9.2
     "pytest-benchmark>=5.3.1",
     "pre-commit>=4.0",
+    # Only the tests use MeshKernel: as an independent check of the clip and the cells.
+    "meshkernel>=8.3",
 ]
 # Quarto itself is not a Python package: install it separately (see README.md).
 docs = [
@@ -100,7 +101,7 @@ strict = true
 files = ["src"]
 
 [[tool.mypy.overrides]]
-module = ["pyogrio", "pyogrio.*", "meshkernel", "meshkernel.*"]
+module = ["pyogrio", "pyogrio.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

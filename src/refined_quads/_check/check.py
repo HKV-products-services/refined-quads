@@ -212,9 +212,9 @@ def _closable_hole_centres(
 ) -> NDArray[np.float64]:
     """Centres of the holes MeshKernel closes when it builds the cells from the edges.
 
-    A hole is bounded by edges of one cell each, so only the cells with such an edge go
-    to MeshKernel. A ring it finds counts when it overlaps no cell of the mesh (a ring
-    around cells left out of that selection does).
+    A hole is bounded by edges of one cell each, so only the cells with such an edge are
+    searched. A ring found counts when it overlaps no cell of the mesh (a ring around
+    cells left out of that selection does).
     """
     cells = [[int(v) for v in f[f >= 0]] for f in faces]
     count: dict[tuple[int, int], int] = {}

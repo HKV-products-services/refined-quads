@@ -7,8 +7,24 @@ input produces is at least a minor version.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-03
+
 ### Changed
 
+- Water areas are clipped without MeshKernel. `generate` and `refine` apply the rules of
+  MeshKernel 8.4.0's mesh deletion themselves (circumcentre per cell, an edge goes only
+  when all cells next to it go, the parts one after the other), on only the cells around
+  each part. Before, MeshKernel got the whole mesh once per part, and its work per part
+  grows faster than linearly with the size of the mesh: a model area with 1.7 million
+  cells and 552 water areas did not finish in 22 minutes and ran out of memory on a
+  laptop; the clip now takes about 30 seconds. All golden masters give the same cells,
+  for all three water removal rules, and so does MeshKernel on a 5 x 5 km part of that
+  model area for the rules `"inside"` and `"touches"`. With `"centre"` MeshKernel there
+  also deleted 20 dry cells on islands in water areas, only in the large mesh and not when
+  the same water area is clipped on a smaller part of it; refined-quads keeps them, as the
+  rule says.
+- `meshkernel` is no longer a dependency of the package; the tests still use it as an
+  independent check. `check` finds the holes MeshKernel would close itself.
 - Use the mesh in D-HYDRO: the bed level goes in per cell (`mesh2d_face_z`,
   `bedLevType = 1`) on the cells of one last MeshKernel rebuild after all changes to the
   mesh, with a check that a saved net file gives the same cells when read again. The route with a sample file (`bodem_2d.xyz` and two `[Initial]` blocks)
