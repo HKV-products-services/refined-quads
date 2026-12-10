@@ -7,6 +7,8 @@ input produces is at least a minor version.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-10
+
 ### Added
 
 - `clip_cells` is public: it clips any 2D mesh (triangles, quads, mixed) along water
