@@ -39,7 +39,7 @@ from refined_quads._common.progress import Callback as Progress
 from refined_quads._common.progress import Reporter
 from refined_quads._generate.areas import Candidates, make_valid, prepare_refinement_areas
 from refined_quads._generate.balance import balance_2_to_1, eliminate_t_junctions
-from refined_quads._generate.clip import clip_cells
+from refined_quads._generate.clip import _clip_cells
 from refined_quads._generate.conformity import (
     count_hanging_nodes,
     head_to_toe,
@@ -323,7 +323,7 @@ def _remove_cells(
     """
     polygons = list(water.geometries)
     if existing is None:
-        return clip_cells(vertices, cells, polygons, water.rule)
+        return _clip_cells(vertices, cells, polygons, water.rule)
     old = {tuple(sorted(c)) for cs in existing.cells_of.values() for c in cs}
     new = [i for i, c in enumerate(cells) if tuple(sorted(c)) not in old]
     if new and existing.partial is not None and existing.footprint is not None:
@@ -339,7 +339,7 @@ def _remove_cells(
         return cells
     region = shapely.union_all([shapely.Polygon(vertices[cells[i]]) for i in new])
     within = [p for p in (shapely.intersection(w, region) for w in polygons) if not p.is_empty]
-    return clip_cells(vertices, cells, within, water.rule)
+    return _clip_cells(vertices, cells, within, water.rule)
 
 
 def _coordinates(nodes: Nodes, grid: Grid, existing: Existing | None) -> NDArray[np.float64]:

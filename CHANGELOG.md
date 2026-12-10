@@ -7,6 +7,14 @@ input produces is at least a minor version.
 
 ## [Unreleased]
 
+### Added
+
+- `clip_cells` is public: it clips any 2D mesh (triangles, quads, mixed) along water
+  areas with the water removal rules of `generate` and `refine` (the rules of
+  MeshKernel's mesh deletion), and returns the cells that are kept, in their order. It
+  checks its input like the rest of the API (`InputError`; invalid water areas are made
+  valid with a warning). `generate` and `refine` give the same cells as before.
+
 ## [0.5.0] - 2026-12-03
 
 ### Changed

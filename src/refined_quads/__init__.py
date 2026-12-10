@@ -7,6 +7,7 @@ refined by repeated halving, with transition cells only where refinement levels 
 from importlib.metadata import PackageNotFoundError, version
 
 from refined_quads._check.check import MeshReport, check
+from refined_quads._generate.clip import clip_cells
 from refined_quads._generate.generate import generate
 from refined_quads._io.gis import Areas, read_domain, read_refinement_areas, read_water_areas
 from refined_quads._io.ugrid import read_ugrid, write_ugrid
@@ -42,6 +43,7 @@ __all__ = [
     "ReplacementMap",
     "__version__",
     "check",
+    "clip_cells",
     "generate",
     "read_domain",
     "read_refinement_areas",

@@ -26,12 +26,15 @@ a hexagon that D-Flow FM rejects as not orthogonal. Such holes keep their cells.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 
 import numpy as np
 import shapely
-from numpy.typing import NDArray
+from numpy.typing import ArrayLike, NDArray
 from shapely.geometry.base import BaseGeometry
+
+from refined_quads._generate.areas import make_valid
+from refined_quads.errors import InputError
 
 #: The water removal rules (MeshKernel's FACES_WITH_INCLUDED_CIRCUMCENTERS,
 #: INSIDE_NOT_INTERSECTED and INSIDE_AND_INTERSECTED).
@@ -44,12 +47,84 @@ _MAX_RING = 6
 
 
 def clip_cells(
+    vertices: ArrayLike,
+    cells: Iterable[Sequence[int]],
+    water_areas: Iterable[BaseGeometry],
+    water_removal: str = "centre",
+) -> list[list[int]]:
+    """Clip any 2D mesh along water areas with the rules of MeshKernel's mesh deletion.
+
+    The same clip as ``generate`` and ``refine`` apply, for a mesh of any cells
+    (triangles, quads, mixed; not only a refined quad mesh), without MeshKernel and
+    on only the cells around each water area.
+
+    Parameters
+    ----------
+    vertices : array_like of float, shape (n, 2)
+        Node coordinates, in a projected CRS.
+    cells : iterable of sequence of int
+        Node indices (0-based) of each cell, at least three, without padding.
+    water_areas : iterable of shapely.Polygon or shapely.MultiPolygon
+        Water areas, in the CRS of ``vertices``; merged before clipping.
+    water_removal : {"centre", "inside", "touches"}, default "centre"
+        Water removal rule: a cell is removed when the water area contains its
+        circumcentre, when it lies completely inside it, or as soon as it touches it.
+
+    Returns
+    -------
+    list of list of int
+        The cells that are kept, in the order of ``cells``. A cell whose removal would
+        leave a closable hole (a ring of at most six nodes, that MeshKernel makes one
+        cell of) is kept.
+
+    Raises
+    ------
+    InputError
+        If the water removal rule is unknown, ``vertices`` does not have shape (n, 2)
+        or is not finite, a cell has fewer than three nodes or refers to a missing
+        node, or a water area is not a non-empty (multi)polygon. An invalid water area
+        is made valid with a logged warning.
+    """
+    if water_removal not in RULES:
+        raise InputError(
+            f"unknown water removal rule {water_removal!r}; choose from {', '.join(RULES)}"
+        )
+    xy = np.array(vertices, dtype=np.float64)
+    if xy.ndim != 2 or xy.shape[1] != 2:
+        raise InputError(f"vertices must have shape (n, 2), got {xy.shape}")
+    if not np.isfinite(xy).all():
+        raise InputError("vertex coordinates must be finite")
+    rows = [[int(v) for v in cell] for cell in cells]
+    if any(len(cell) < 3 for cell in rows):
+        raise InputError("every cell needs at least three nodes")
+    flat = np.fromiter((v for cell in rows for v in cell), dtype=np.int64)
+    if ((flat < 0) | (flat >= len(xy))).any():
+        raise InputError("cells refer to nodes that do not exist")
+    areas = []
+    for i, geom in enumerate(water_areas):
+        if not isinstance(geom, BaseGeometry) or geom.geom_type not in _POLYGONAL:
+            kind = geom.geom_type if isinstance(geom, BaseGeometry) else type(geom).__name__
+            raise InputError(f"water area {i} must be a Polygon or MultiPolygon, got {kind}")
+        if geom.is_empty:
+            raise InputError(f"water area {i} is empty")
+        areas.append(make_valid(geom, f"water area {i}"))
+    # Cells are compared on their sorted node indices, as in the clip itself.
+    kept = {tuple(sorted(cell)) for cell in _clip_cells(xy, rows, areas, water_removal)}
+    return [cell for cell in rows if tuple(sorted(cell)) in kept]
+
+
+_POLYGONAL = ("Polygon", "MultiPolygon")
+
+
+def _clip_cells(
     vertices: NDArray[np.float64],
     cells: list[list[int]],
     polygons: Sequence[BaseGeometry],
     rule: str,
 ) -> list[list[int]]:
     """Delete the cells that MeshKernel deletes for the polygons and the rule.
+
+    The unchecked clip behind :func:`clip_cells`, for input that is already valid.
 
     Parameters
     ----------

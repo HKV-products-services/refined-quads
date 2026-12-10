@@ -71,6 +71,7 @@ quartodoc:
         - refine
         - check
         - MeshReport
+        - clip_cells
     - title: Meshes
       contents:
         - Mesh
