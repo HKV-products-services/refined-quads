@@ -43,6 +43,26 @@ published release.
 uv manages Python itself (`.python-version` = 3.12); the chocolatey Python shims on the
 development PC are broken, so do not rely on a system Python.
 
+## Release
+
+The version comes from the Git tag (`v0.6.0` → `0.6.0`, hatch-vcs); never set it in
+`pyproject.toml`. A new public function or an intended change to the cells is a minor
+version, a fix without either a patch version.
+
+1. Run all local checks (tests, mypy, pre-commit, docs build; see Commands). A new
+   public name must also be in `docs/_quarto.yml`, or the docs build warns.
+2. In `CHANGELOG.md`, keep an empty `## [Unreleased]` and put the entries under
+   `## [X.Y.Z] - YYYY-MM-DD`. Commit as `Release X.Y.Z`.
+3. `git push origin main`, `git tag vX.Y.Z`, `git push origin vX.Y.Z`, then
+   `gh release create vX.Y.Z --title "X.Y.Z" --notes "..."`. The published release
+   starts `publish.yml` (tests, build, PyPI via trusted publishing); check
+   https://pypi.org/p/refined-quads afterwards.
+4. Update the pin in dependent repositories (DHYDRO_Varianten: `environment*.yml`,
+   `refined-quads>=X.Y,<X.(Y+1)`) and install it there.
+
+Steps 1 and 2 may be done when asked. Step 3 publishes to PyPI and cannot be undone:
+only with explicit permission of the user for that release.
+
 ## Agent skills
 
 ### Issue tracker
