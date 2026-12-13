@@ -2,7 +2,7 @@ from collections import Counter
 
 import numpy as np
 import pytest
-from shapely import Point, box
+from shapely import Point, Polygon, box
 from shapely.affinity import rotate
 
 from golden.compare import assert_same_cells
@@ -369,3 +369,82 @@ def test_finer_growth_areas_of_any_shape_keep_the_existing_cells(shape):
     assert check(result.mesh).cell_levels[result.n_existing :].max() == 3
     assert new_findings(check(mesh), check(result.mesh)) == {}
     assert check(result.mesh).is_valid
+
+
+# Issue 04: water areas, holes in the footprint and loose parts.
+def new_cells(result: GrowResult) -> dict[tuple[float, ...], Polygon]:
+    """The new cells as polygons, keyed by their sorted rounded node coordinates."""
+    cells = {}
+    for face in result.mesh.faces[result.n_existing :]:
+        xy = result.mesh.nodes[face[face >= 0]]
+        cells[tuple(sorted(np.round(xy, 3).ravel().tolist()))] = Polygon(xy)
+    return cells
+
+
+WATER_RULES = {
+    "centre": lambda water, cell: water.contains(cell.centroid),
+    "inside": lambda water, cell: water.contains(cell),
+    "touches": lambda water, cell: water.intersects(cell),
+}
+
+
+@pytest.mark.parametrize("rule", list(WATER_RULES))
+def test_water_areas_clip_only_new_cells(rule):
+    mesh = generate_rd(WEST, cell_size=32.0)
+    water = Point(OX + 256, OY + 128).buffer(100)  # over existing and new cells
+    without = new_cells(grow_rd(mesh, [(NEXT, 0)], transition_rows=1))
+
+    result = grow_rd(mesh, [(NEXT, 0)], transition_rows=1, water_areas=[water],
+                     water_removal=rule)  # fmt: skip
+
+    assert_existing_unchanged(result, mesh)  # the existing cells in the water stay too
+    kept = new_cells(result)
+    assert kept.keys() < without.keys()
+    removed = [cell for key, cell in without.items() if key not in kept]
+    in_water = WATER_RULES[rule]
+    assert all(in_water(water, cell) for cell in removed)
+    assert not any(in_water(water, cell) for cell in kept.values())
+    assert new_findings(check(mesh), check(result.mesh)) == {}
+
+
+def test_hole_of_whole_lattice_squares_is_filled():
+    domain = WEST.union(NEXT)
+    hole = box(OX + 319, OY + 95, OX + 417, OY + 161)  # just around 3 by 2 cells of 32 m
+    full = generate_rd(domain, cell_size=32.0)
+    mesh = generate_rd(domain, cell_size=32.0, water_areas=[hole], water_removal="inside")
+    assert len(mesh.faces) == len(full.faces) - 6
+
+    # The growth area may overlap the footprint; only the hole gets new cells.
+    result = grow_rd(mesh, [(hole.buffer(50), 0)], transition_rows=1)
+
+    assert_same_cells(result.mesh, full)
+    assert len(result.mesh.faces) - result.n_existing == 6
+    assert set(seam_levels(result)) == {(0, 0)}
+    assert new_findings(check(mesh), check(result.mesh)) == {}
+
+
+@pytest.mark.parametrize("level", [0, 2])
+def test_loose_growth_areas_get_their_level_and_a_warning_each(level, caplog):
+    mesh = generate_rd(WEST, cell_size=32.0)
+    far = box(OX + 400, OY, OX + 464, OY + 64)
+    corner = box(OX + 256, OY + 256, OX + 320, OY + 320)  # one node in common
+
+    result = grow_rd(mesh, [(far, level), (corner, level)], transition_rows=1)
+
+    assert_existing_unchanged(result, mesh)
+    cells = new_cells(result)
+    levels = check(result.mesh).cell_levels[result.n_existing :]
+    in_far = np.array([far.contains(cell.centroid) for cell in cells.values()])
+    assert set(levels[in_far].tolist()) == {level}
+    # Near the common node the level rises from that of the existing cell, as along a
+    # seam; the area still reaches its level.
+    assert levels[~in_far].max() == level
+    assert caplog.text.count("a loose part") == 2
+    assert new_findings(check(mesh), check(result.mesh)) == {}
+
+
+def test_growth_area_under_water_raises():
+    mesh = generate_rd(WEST, cell_size=32.0)
+
+    with pytest.raises(InputError, match="no new cells are left"):
+        grow_rd(mesh, [(NEXT, 0)], transition_rows=1, water_areas=[NEXT.buffer(10)])

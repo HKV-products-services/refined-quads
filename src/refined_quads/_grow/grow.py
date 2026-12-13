@@ -51,6 +51,9 @@ def grow(
     existing square, which takes the transition pattern, then the transition rows of
     every step (at least one each) up to the level of the area. A growth area too
     narrow for that keeps coarser cells, with a logged warning that gives the location.
+    Empty lattice squares inside the footprint (a hole) are filled like those outside it.
+    New cells that share no side with an existing cell (a loose part, such as a growth
+    area apart from the mesh) are kept, with a logged warning per part.
 
     Parameters
     ----------
@@ -66,7 +69,8 @@ def grow(
         or of the growth areas, whichever is higher), or one value for every step;
         each at least 0.
     water_areas : iterable of shapely geometry, or Areas
-        New cells are removed by the water removal rule; existing cells stay.
+        New cells are removed by the water removal rule, with the existing cells as
+        neighbours that always stay.
     water_removal : {"centre", "inside", "touches"}
         Water removal rule.
     crs : pyproj.CRS or str or int, optional

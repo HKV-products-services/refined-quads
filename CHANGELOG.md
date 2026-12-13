@@ -20,8 +20,10 @@ input produces is at least a minor version.
   existing square it shares a side with. Towards a finer growth area the level rises
   from the seam: one row at the level of the existing square, then the transition rows
   of every step (at least one each) up to the level of the area; an area too narrow for
-  that keeps coarser cells, with a warning that gives the location. `generate` and
-  `refine` give the same cells as before.
+  that keeps coarser cells, with a warning that gives the location. Empty lattice squares
+  in a hole of the footprint are filled; new cells that share no side with the existing
+  mesh are kept as a loose part, with a warning per part. `generate` and `refine` give the
+  same cells as before.
 
 ## [0.6.0] - 2026-12-10
 

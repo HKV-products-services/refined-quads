@@ -171,11 +171,58 @@ def grow_cells(
 
     vertices = _coordinates(nodes, grid, existing)
     new_cells = [c for c in cells if tuple(sorted(c)) not in fixed]
-    new_cells = _remove_water(vertices, cells, new_cells, water)
+    new_cells = _remove_water(vertices, cells, new_cells, water, grid.cell_size)
     if not new_cells:
         raise InputError("no new cells are left; check the growth areas and water areas")
+    old_cells = [c for c in cells if tuple(sorted(c)) in fixed]
+    _warn_loose_parts(vertices, old_cells, new_cells)
     report(100, f"Quad Grid: done - {len(new_cells)} new elements.")
     return vertices, new_cells
+
+
+def _edges(cell: list[int]) -> list[tuple[int, int]]:
+    """Return the sides of a cell as sorted node pairs."""
+    return [(min(a, b), max(a, b)) for a, b in zip(cell, cell[1:] + cell[:1], strict=True)]
+
+
+def _warn_loose_parts(
+    vertices: NDArray[np.float64], old_cells: list[list[int]], new_cells: list[list[int]]
+) -> None:
+    """Warn for each group of new cells that shares no side with an existing cell.
+
+    New cells that share a side belong to one group; a group that touches the existing
+    mesh at most in a node is a loose part (an island) of the result.
+    """
+    old_edges = {edge for cell in old_cells for edge in _edges(cell)}
+    parent = list(range(len(new_cells)))
+
+    def root(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    first_of: dict[tuple[int, int], int] = {}
+    attached: set[int] = set()
+    for i, cell in enumerate(new_cells):
+        for edge in _edges(cell):
+            if edge in old_edges:
+                attached.add(i)
+            j = first_of.setdefault(edge, i)
+            if j != i:
+                parent[root(i)] = root(j)
+    groups: dict[int, list[int]] = {}
+    for i in range(len(new_cells)):
+        groups.setdefault(root(i), []).append(i)
+    for members in groups.values():
+        if attached.isdisjoint(members):
+            x, y = vertices[new_cells[members[0]]].mean(axis=0)
+            _log.warning(
+                "%d new cells near (%.3f, %.3f) share no side with the existing mesh: a loose part",
+                len(members),
+                x,
+                y,
+            )
 
 
 def _free_squares(old: dict[Key, int], region: BaseGeometry, grid: Grid) -> list[Leaf]:
@@ -343,14 +390,21 @@ def _remove_water(
     cells: list[list[int]],
     new_cells: list[list[int]],
     water: WaterAreas,
+    margin: float,
 ) -> list[list[int]]:
-    """Clip the new cells along the water areas; existing cells always stay."""
-    polygons = list(water.geometries)
-    if not polygons or not new_cells:
+    """Clip the new cells along the water areas; existing cells always stay.
+
+    The rule sees the water areas as they are, and the existing cells as neighbours
+    that are never deleted. Only water areas within ``margin`` of a new cell count.
+    """
+    if not len(water.geometries) or not new_cells:
         return new_cells
-    region = shapely.union_all([shapely.Polygon(vertices[c]) for c in new_cells])
-    within = [p for p in (shapely.intersection(w, region) for w in polygons) if not p.is_empty]
-    if not within:
+    xy = vertices[np.unique(np.fromiter((v for c in new_cells for v in c), dtype=np.int64))]
+    near = shapely.box(*(xy.min(axis=0) - margin), *(xy.max(axis=0) + margin))
+    polygons = [w for w in water.geometries if shapely.intersects(w, near)]
+    if not polygons:
         return new_cells
-    kept = {tuple(sorted(c)) for c in _clip_cells(vertices, cells, within, water.rule)}
+    new = {tuple(sorted(c)) for c in new_cells}
+    protected = np.array([tuple(sorted(c)) not in new for c in cells])
+    kept = {tuple(sorted(c)) for c in _clip_cells(vertices, cells, polygons, water.rule, protected)}
     return [c for c in new_cells if tuple(sorted(c)) in kept]
