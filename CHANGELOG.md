@@ -7,6 +7,8 @@ input produces is at least a minor version.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-13
+
 ### Added
 
 - `grow` adds cells to an existing mesh where growth areas (polygons with a refinement
