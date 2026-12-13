@@ -283,6 +283,13 @@ def _to_mesh(
     rows = np.repeat(np.arange(len(cells)), sizes)
     cols = np.arange(len(flat)) - np.repeat(np.cumsum(sizes) - sizes, sizes)
     faces[rows, cols] = flat.reshape(-1)
+    counterclockwise(faces, nodes)
+    return Mesh(nodes, faces, lattice, crs=crs)
+
+
+def counterclockwise(faces: NDArray[np.int64], nodes: NDArray[np.float64]) -> None:
+    """Reverse the clockwise faces of a padded face array, in place."""
+    sizes = (faces >= 0).sum(axis=1)
     for n in np.unique(sizes):
         group = np.flatnonzero(sizes == n)
         xy = nodes[faces[group, :n]]
@@ -291,7 +298,6 @@ def _to_mesh(
         ).sum(axis=1)
         clockwise = group[area2 < 0]
         faces[clockwise, :n] = faces[clockwise, n - 1 :: -1]
-    return Mesh(nodes, faces, lattice, crs=crs)
 
 
 def _check_polygonal(geom: object, what: str) -> None:

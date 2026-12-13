@@ -26,6 +26,7 @@ website:
           - how-to/toml-cli.qmd
           - how-to/water-areas.qmd
           - how-to/refine.qmd
+          - how-to/grow.qmd
           - how-to/d-hydro.qmd
       - text: "Explanation"
         menu:
@@ -64,11 +65,12 @@ quartodoc:
     include_classes: true
     include_functions: true
   sections:
-    - title: Generate, refine and check
+    - title: Generate, refine, grow and check
       desc: Everything public is available from the top-level package `refined_quads`.
       contents:
         - generate
         - refine
+        - grow
         - check
         - MeshReport
         - clip_cells
@@ -78,10 +80,12 @@ quartodoc:
         - Lattice
         - RefineResult
         - ReplacementMap
+        - GrowResult
     - title: GIS input
       contents:
         - read_domain
         - read_refinement_areas
+        - read_growth_areas
         - read_water_areas
         - Areas
     - title: UGRID net files

@@ -26,8 +26,9 @@ write_ugrid(quad_mesh, "mesh_net.nc")
 > and the next `mesh.<function>(...)` fails with an `AttributeError`. That is why the
 > examples use `quad_mesh`.
 
-The package also refines an existing mesh (also one made by another program), checks a
-mesh for what D-Flow FM needs, reads its input from GIS layers and runs from a TOML file
+The package also refines an existing mesh (also one made by another program), grows a
+mesh outside its footprint while every existing cell stays as it is, checks a mesh for
+what D-Flow FM needs, reads its input from GIS layers and runs from a TOML file
 on the command line. See the
 [documentation](https://hkv-products-services.github.io/refined-quads).
 
@@ -74,7 +75,7 @@ uv run mypy                   # strict type check of src/
 ```
 
 The source in `src/refined_quads/` is grouped by task: `_generate/`, `_refine/`,
-`_check/`, `_io/` (GIS layers and UGRID files) and `_common/` (shared building blocks).
+`_grow/`, `_check/`, `_io/` (GIS layers and UGRID files) and `_common/` (shared building blocks).
 The public API is only what the top-level package exports. The tests in `tests/` use the
 same folders; `tests/golden/` holds the golden masters that guard the output.
 

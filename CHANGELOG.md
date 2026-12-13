@@ -7,6 +7,29 @@ input produces is at least a minor version.
 
 ## [Unreleased]
 
+### Added
+
+- `grow` adds cells to an existing mesh where growth areas (polygons with a refinement
+  level, 0 or higher) lie outside its footprint. Every existing cell stays exactly as it
+  is: `GrowResult.mesh` starts with the faces of the existing mesh, in their order and
+  with their node indices, and every existing node keeps its index; `n_existing` tells
+  where the new faces start. New squares are kept whole where they overlap a growth
+  area, and water areas clip only new cells. On the new side of the seam the existing
+  squares count as refinement areas of their own level: a coarser growth area gets the
+  transition rows `generate` would lay around them, and no new square is finer than an
+  existing square it shares a side with. Towards a finer growth area the level rises
+  from the seam: one row at the level of the existing square, then the transition rows
+  of every step (at least one each) up to the level of the area; an area too narrow for
+  that keeps coarser cells, with a warning that gives the location. Empty lattice squares
+  in a hole of the footprint are filled; new cells that share no side with the existing
+  mesh are kept as a loose part, with a warning per part. New cells next to the empty part
+  of a partly filled square (transition cells removed along water) are not supported yet
+  (`NotImplementedError`); a mesh on one level has no such squares. `generate` and
+  `refine` give the same cells as before.
+- `read_growth_areas` reads growth areas from a GIS layer, like `read_refinement_areas`
+  but with level 0 allowed.
+- Documentation: the how-to guide "Grow an existing mesh".
+
 ## [0.6.0] - 2026-12-10
 
 ### Added

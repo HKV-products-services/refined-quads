@@ -20,7 +20,9 @@ cells.
 
 The footprint is the area the cells of the mesh cover; holes are not part of it.
 Refining never adds cells outside it, because new cells only replace existing ones. A
-domain or water areas given to `refine` only remove new cells.
+domain or water areas given to `refine` only remove new cells. Growing does the opposite:
+`grow` adds cells only outside the footprint and leaves every existing cell as it is (see
+[Grow an existing mesh](../how-to/grow.qmd)).
 
 A lattice square that its cells fill only partly, because cells were clipped along
 water, is recognised too. Untouched, it keeps its remaining cells. When it must become

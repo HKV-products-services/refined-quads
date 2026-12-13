@@ -18,7 +18,7 @@ from matplotlib.collections import PolyCollection
 LEVEL_COLOURS = ["#f4f1e8", "#dbe9f4", "#b7d3ea", "#8cb8dd", "#5e9bcf", "#3a7fbf"]
 
 
-def _draw(ax, mesh, *, areas=(), water=(), title=None, highlight=None):
+def _draw(ax, mesh, *, areas=(), water=(), lines=(), title=None, highlight=None):
     from refined_quads import check
 
     levels = check(mesh).cell_levels
@@ -37,6 +37,10 @@ def _draw(ax, mesh, *, areas=(), water=(), title=None, highlight=None):
         for part in shapely.get_parts(geom):
             x, y = part.exterior.xy
             ax.fill(x, y, color="#2e86c1", alpha=0.35, linewidth=0)
+    for geom in lines:
+        for part in shapely.get_parts(geom):
+            x, y = part.xy
+            ax.plot(x, y, color="#8e44ad", linewidth=2.2)
     lo, hi = mesh.nodes.min(axis=0), mesh.nodes.max(axis=0)
     ax.set_xlim(lo[0], hi[0])
     ax.set_ylim(lo[1], hi[1])

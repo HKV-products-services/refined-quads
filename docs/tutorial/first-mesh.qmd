@@ -93,4 +93,5 @@ D-Flow FM plugin writes; see [Use the mesh in D-HYDRO](../how-to/d-hydro.qmd).
 
 - Read the input from GIS layers: [Read layers from a GeoPackage](../how-to/gis-layers.qmd).
 - Leave out the water: [Water areas](../how-to/water-areas.qmd).
+- Extend the mesh later: [Grow an existing mesh](../how-to/grow.qmd).
 - Run the same thing from a file: [Run from a TOML file](../how-to/toml-cli.qmd).

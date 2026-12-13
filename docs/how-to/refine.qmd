@@ -112,4 +112,5 @@ exits with 2 and writes `model_v2_net_recognition.gpkg` with the problem locatio
 You may pass a domain and water areas to `refine`, or put them in the TOML file. They
 only remove new cells, and the domain's holes are clipped like water. New cells only
 replace existing ones, inside the footprint of the mesh, so the mesh never grows. See
-[Why refine starts from the mesh](../explanation/refine.qmd).
+[Why refine starts from the mesh](../explanation/refine.qmd). To add cells outside the
+footprint, see [Grow an existing mesh](grow.qmd).

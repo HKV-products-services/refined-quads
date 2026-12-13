@@ -121,6 +121,7 @@ def _clip_cells(
     cells: list[list[int]],
     polygons: Sequence[BaseGeometry],
     rule: str,
+    protected: NDArray[np.bool_] | None = None,
 ) -> list[list[int]]:
     """Delete the cells that MeshKernel deletes for the polygons and the rule.
 
@@ -136,6 +137,9 @@ def _clip_cells(
         Water areas (and holes of the domain); merged before clipping.
     rule : {"centre", "inside", "touches"}
         Water removal rule.
+    protected : numpy.ndarray of bool, optional
+        Per cell whether it always stays, as a neighbour that is never deleted (the
+        existing cells when growing).
 
     Returns
     -------
@@ -149,7 +153,7 @@ def _clip_cells(
     parts = _parts(polygons)
     if not parts or not cells:
         return cells
-    mesh = _Cells(vertices, cells)
+    mesh = _Cells(vertices, cells, protected)
     for part in parts:
         mesh.delete(part, rule)
     deleted = np.flatnonzero(~mesh.present)
@@ -176,9 +180,15 @@ class _Cells:
     k + 1) the cell on its other side, or -1.
     """
 
-    def __init__(self, vertices: NDArray[np.float64], cells: list[list[int]]) -> None:
+    def __init__(
+        self,
+        vertices: NDArray[np.float64],
+        cells: list[list[int]],
+        protected: NDArray[np.bool_] | None = None,
+    ) -> None:
         self.vertices = vertices
         n = len(cells)
+        self.deletable = np.ones(n, dtype=bool) if protected is None else ~protected
         self.size = np.fromiter((len(c) for c in cells), dtype=np.int64, count=n)
         self.start = np.concatenate([[0], np.cumsum(self.size)[:-1]])
         flat = np.fromiter((v for c in cells for v in c), dtype=np.int64)
@@ -219,7 +229,7 @@ class _Cells:
     def delete(self, part: shapely.Polygon, rule: str) -> None:
         """Delete the cells that one ``mesh2d_delete`` with ``part`` deletes."""
         near = self.tree.query(shapely.buffer(part, self.reach), predicate="intersects")
-        near = np.sort(near[self.present[near]])
+        near = np.sort(near[self.present[near] & self.deletable[near]])
         if not near.size:
             return
         candidate = near[self._candidates(near, part, rule)]
