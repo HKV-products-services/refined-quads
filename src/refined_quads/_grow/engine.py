@@ -14,12 +14,18 @@ from collections.abc import Sequence
 import numpy as np
 import shapely
 from numpy.typing import NDArray
+from shapely import STRtree
 from shapely.geometry.base import BaseGeometry
 
 from refined_quads._common.grid import Grid, Key, Leaf
 from refined_quads._common.progress import Callback as Progress
 from refined_quads._common.progress import Reporter
-from refined_quads._generate.areas import make_valid, prepare_refinement_areas
+from refined_quads._generate.areas import (
+    Candidates,
+    make_valid,
+    prepare_refinement_areas,
+    required_levels,
+)
 from refined_quads._generate.balance import balance_2_to_1, eliminate_t_junctions
 from refined_quads._generate.clip import _clip_cells
 from refined_quads._generate.conformity import (
@@ -94,18 +100,28 @@ def grow_cells(
     report = Reporter(progress)
     grid = Grid(ox=origin[0], oy=origin[1], unit=cell_size / (2**levels), cell_size=cell_size,
                 levels=levels, nx=0, ny=0)  # fmt: skip
-    areas = [(make_valid(geom, f"growth area {i}"), lvl) for i, (geom, lvl) in enumerate(growth_areas)]
+    areas = [
+        (make_valid(geom, f"growth area {i}"), lvl) for i, (geom, lvl) in enumerate(growth_areas)
+    ]
     region = shapely.union_all([geom for geom, _ in areas])
     water = prepare_water(water_areas, water_removal)
-    candidates = prepare_refinement_areas(
-        [(geom, lvl) for geom, lvl in areas if lvl > 0], cell_size, transition_rows, report
-    )
 
     old: dict[Key, int] = {leaf[:4]: leaf[4] for leaf in existing.leaves}
     start = _free_squares(old, region, grid)
     if not start:
         raise InputError(_NO_NEW_AREA)
-    new_leaves = build_quadtree(existing_cells(start, grid, candidates), grid, candidates, report)
+    # The existing squares along the new area count as refinement areas of their own
+    # level, so the new side gets the transition rows generate would lay around them.
+    seam = _seam_squares(existing.leaves, start, grid)
+    finer = [(geom, lvl) for geom, lvl in areas if lvl > 0]
+    growth = prepare_refinement_areas(finer, cell_size, transition_rows, report)
+    seam_areas = [(grid.box(*leaf[:4]), leaf[4]) for leaf in seam if leaf[4] > 0]
+    candidates = prepare_refinement_areas(finer + seam_areas, cell_size, transition_rows, report)
+    limit = _SeamLimit(seam, grid, growth)
+    queue = existing_cells(start, grid, candidates)
+    new_leaves = build_quadtree(queue, grid, candidates, report, limit=limit)
+    if limit.too_fine:
+        raise NotImplementedError(_frozen_message(limit.too_fine, grid))
 
     report(40, "Quad Grid: 2:1 balancing...")
     cell_dict = dict(old)
@@ -207,9 +223,65 @@ def _free_squares(old: dict[Key, int], region: BaseGeometry, grid: Grid) -> list
             continue
         x0, y0, x1, y1 = key
         xm, ym = (x0 + x1) >> 1, (y0 + y1) >> 1
-        for child in ((x0, y0, xm, ym), (xm, y0, x1, ym), (x0, ym, xm, y1), (xm, ym, x1, y1)):
-            stack.append((child, lvl + 1))
+        children = ((x0, y0, xm, ym), (xm, y0, x1, ym), (x0, ym, xm, y1), (xm, ym, x1, y1))
+        stack.extend((child, lvl + 1) for child in children)
     return free
+
+
+def _seam_squares(leaves: list[Leaf], start: list[Leaf], grid: Grid) -> list[Leaf]:
+    """Return the existing squares that touch a free square, by a side or a corner."""
+    if not leaves:
+        return []
+    boxes = grid.boxes(np.asarray([leaf[:4] for leaf in leaves], dtype=np.int64))
+    free = grid.boxes(np.asarray([leaf[:4] for leaf in start], dtype=np.int64))
+    _, found = STRtree(boxes).query(free, predicate="intersects")
+    return [leaves[j] for j in np.unique(found).tolist()]
+
+
+class _SeamLimit:
+    """Keep new squares from becoming finer than an existing square they share a side with.
+
+    A new square may split only when its children are not finer than every existing
+    square along its sides; otherwise those squares would get a midpoint on a side.
+    Squares that a growth area itself (not a seam square) wants finer than that are
+    recorded in ``too_fine``: growing finer than the seam is not supported yet.
+    """
+
+    def __init__(self, seam: list[Leaf], grid: Grid, growth: Candidates) -> None:
+        self.grid = grid
+        self.growth = growth
+        keys = np.asarray([leaf[:4] for leaf in seam], dtype=np.int64).reshape(-1, 4)
+        self.boxes = grid.boxes(keys)
+        self.levels = np.asarray([leaf[4] for leaf in seam], dtype=np.int64)
+        self.tree = STRtree(self.boxes) if len(seam) else None
+        self.too_fine: list[Key] = []
+
+    def __call__(
+        self, keys: NDArray[np.int64], level: NDArray[np.int64], req: NDArray[np.int64]
+    ) -> NDArray[np.bool_]:
+        """Tell which of these squares, which need a finer level, may split."""
+        if self.tree is None:
+            return np.ones(len(keys), dtype=bool)
+        boxes = self.grid.boxes(keys)
+        i, j = self.tree.query(boxes, predicate="touches")
+        shared = shapely.length(shapely.intersection(boxes[i], self.boxes[j])) > 0
+        cap = np.full(len(keys), np.iinfo(np.int64).max, dtype=np.int64)
+        np.minimum.at(cap, i[shared], self.levels[j[shared]])
+        allowed: NDArray[np.bool_] = level + 1 <= cap
+        blocked = np.flatnonzero(~allowed)
+        cands = self.growth.query(boxes[blocked]) if blocked.size else []
+        tested = [k for k, c in enumerate(cands) if c]
+        if tested:
+            rows = blocked[tested]
+            want, _, _ = required_levels(
+                boxes[rows],
+                np.zeros(len(rows), dtype=np.int64),
+                [cands[k] for k in tested],
+                self.growth.items,
+            )
+            too_fine = rows[want > cap[rows]]
+            self.too_fine += [(a, b, c, d) for a, b, c, d in keys[too_fine].tolist()]
+        return allowed
 
 
 def _frozen_message(keys: list[Key], grid: Grid) -> str:

@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import numpy as np
 import shapely
+from numpy.typing import NDArray
 from shapely.geometry.base import BaseGeometry
 
 from refined_quads._common.grid import Grid, Leaf
@@ -44,22 +47,35 @@ def existing_cells(leaves: list[Leaf], grid: Grid, candidates: Candidates) -> li
     ]
 
 
+#: Tells which cells that need a finer level may split: ``(keys, levels, required)`` to a
+#: boolean array.
+Limit = Callable[[NDArray[np.int64], NDArray[np.int64], NDArray[np.int64]], NDArray[np.bool_]]
+
+
 def build_quadtree(
-    queue: list[Queued], grid: Grid, candidates: Candidates, report: Reporter
+    queue: list[Queued],
+    grid: Grid,
+    candidates: Candidates,
+    report: Reporter,
+    limit: Limit | None = None,
 ) -> list[Leaf]:
     """Split the queued cells until every cell has its required level; return the leaves.
 
     Parameters
     ----------
     queue : list
-        Start cells: the base cells that touch the domain (generate) or the lattice
-        squares of an existing mesh (refine).
+        Start cells: the base cells that touch the domain (generate), the lattice
+        squares of an existing mesh (refine) or the free squares around it (grow).
     grid : Grid
         The base grid.
     candidates : Candidates
         The prepared refinement areas.
     report : Reporter
         Progress.
+    limit : callable, optional
+        Called per generation with the keys, levels and required levels of the cells
+        that need a finer level; a cell splits only where it returns True (grow: a new
+        square may not become finer than an existing square next to it).
 
     Returns
     -------
@@ -113,6 +129,9 @@ def build_quadtree(
             for i, c in zip(tested.tolist(), k, strict=True):
                 child_cands[i] = c
         split = (level < req) & (level < max_levels)
+        if limit is not None and split.any():
+            wanting = np.flatnonzero(split)
+            split[wanting] = limit(keys[wanting], level[wanting], req[wanting])
 
         done = np.flatnonzero(~split)
         for i, key, lvl in zip(

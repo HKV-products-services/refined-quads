@@ -14,7 +14,10 @@ input produces is at least a minor version.
   is: `GrowResult.mesh` starts with the faces of the existing mesh, in their order and
   with their node indices, and every existing node keeps its index; `n_existing` tells
   where the new faces start. New squares are kept whole where they overlap a growth
-  area, and water areas clip only new cells. A growth area finer than the existing cells
+  area, and water areas clip only new cells. On the new side of the seam the existing
+  squares count as refinement areas of their own level: a coarser growth area gets the
+  transition rows `generate` would lay around them, and no new square is finer than an
+  existing square it shares a side with. A growth area finer than the existing cells
   next to it is not supported yet (`NotImplementedError`). `generate` and `refine` give
   the same cells as before.
 

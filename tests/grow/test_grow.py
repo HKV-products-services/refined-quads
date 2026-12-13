@@ -73,9 +73,7 @@ def new_findings(before, after):
 def test_grow_at_the_level_of_the_seam_equals_generate_of_the_union(base_mesh):
     result = grow_rd(base_mesh, [(EAST, 0)])
 
-    expected = generate_rd(
-        BASE.domain.union(EAST), refinement_areas=BASE.refinement_areas, **KW
-    )
+    expected = generate_rd(BASE.domain.union(EAST), refinement_areas=BASE.refinement_areas, **KW)
     assert_same_cells(result.mesh, expected)
     assert len(result.mesh.faces) > len(base_mesh.faces)
 
@@ -207,3 +205,62 @@ def test_progress_reports_and_can_cancel(base_mesh):
 
     with pytest.raises(Cancelled):
         grow_rd(base_mesh, [(EAST, 0)], progress=lambda f, m: True)
+
+
+# Issue 02: growth areas coarser than the seam. A lattice-aligned origin, so that the
+# lattice squares of an area end where the area ends.
+OX, OY = 187_008.0, 318_432.0
+WEST = box(OX, OY, OX + 256, OY + 256)
+NEXT = box(OX + 256, OY, OX + 768, OY + 256)
+
+
+def seam_levels(result: GrowResult) -> list[tuple[int, int]]:
+    """(existing level, new level) for every side an existing and a new cell share."""
+    levels = check(result.mesh).cell_levels
+    n = result.n_existing
+    return [
+        (int(levels[cells[0]]), int(levels[cells[1]]))
+        for cells in edges_of(result.mesh).values()
+        if len(cells) == 2 and cells[0] < n <= cells[1]
+    ]
+
+
+@pytest.mark.parametrize("rows", [0, 1, 2, [1, 2, 1]], ids=str)
+def test_coarser_growth_area_gets_the_transition_rows_generate_lays_around_the_seam(rows):
+    mesh = generate_rd(WEST, cell_size=32.0, refinement_areas=[(WEST, 3)], transition_rows=rows)
+
+    result = grow_rd(mesh, [(NEXT, 0)], transition_rows=rows)
+
+    expected = generate_rd(WEST.union(NEXT), cell_size=32.0, refinement_areas=[(WEST, 3)],
+                           transition_rows=rows)  # fmt: skip
+    assert_same_cells(result.mesh, expected)
+    assert_existing_unchanged(result, mesh)
+    assert {old for old, _ in seam_levels(result)} == {3}
+
+
+@pytest.mark.parametrize("rows", [0, 1, 2])
+def test_seam_along_existing_cells_of_mixed_levels(rows):
+    top = box(OX, OY + 128, OX + 256, OY + 256)
+    mesh = generate_rd(WEST, cell_size=32.0, refinement_areas=[(top, 3)], transition_rows=rows)
+
+    result = grow_rd(mesh, [(NEXT, 0)], transition_rows=rows)
+
+    assert_existing_unchanged(result, mesh)
+    pairs = seam_levels(result)
+    assert {old for old, _ in pairs} == {0, 1, 2, 3}
+    # A new square next to an existing one has its level or is one coarser.
+    assert all(old - 1 <= new <= old for old, new in pairs)
+    assert new_findings(check(mesh), check(result.mesh)) == {}
+    assert check(result.mesh).is_valid
+
+
+def test_overlapping_growth_areas_take_the_highest_level():
+    mesh = generate_rd(WEST, cell_size=32.0, refinement_areas=[(WEST, 1)], transition_rows=1)
+    inner = box(OX + 512, OY + 64, OX + 640, OY + 192)
+
+    result = grow_rd(mesh, [(NEXT, 0), (inner, 2)], transition_rows=1)
+
+    expected = generate_rd(WEST.union(NEXT), cell_size=32.0,
+                           refinement_areas=[(WEST, 1), (inner, 2)], transition_rows=1)  # fmt: skip
+    assert_same_cells(result.mesh, expected)
+    assert check(result.mesh).is_valid

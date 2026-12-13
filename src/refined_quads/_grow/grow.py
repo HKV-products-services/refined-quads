@@ -43,7 +43,10 @@ def grow(
     for :func:`refine`. New lattice squares fill the parts of the growth areas outside
     the footprint; a new square is kept whole when it overlaps a growth area, so the
     new outer edge follows the lattice. Every existing cell stays exactly as it is,
-    nodes included: the transitions are made on the new side of the seam.
+    nodes included: the transitions are made on the new side of the seam. There the
+    existing squares count as refinement areas of their own level, so a coarser growth
+    area gets the transition rows :func:`generate` would lay around them, and a new
+    square is never finer than an existing square it shares a side with.
 
     Parameters
     ----------
