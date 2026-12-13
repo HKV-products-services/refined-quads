@@ -289,6 +289,34 @@ def test_finer_growth_area_gets_the_transition_rows_on_the_new_side(rows, start)
     assert new_findings(check(mesh), check(result.mesh)) == {}
 
 
+# The main use: a mesh without refinement. From the seam (level 0, 32 m cells): one row
+# of level 0, the transition rows of the steps to level 1 (16 m), 2 (8 m) and 3 (4 m),
+# at least one each, and the cells touching the level 3 area (4 m).
+@pytest.mark.parametrize(
+    ("rows", "start"),
+    [
+        (0, 32 + 16 + 8 + 4 + 4),
+        (1, 32 + 16 + 8 + 4 + 4),
+        (2, 32 + 32 + 16 + 8 + 4),
+        ([1, 2, 1], 32 + 16 + 16 + 4 + 4),
+    ],
+    ids=str,
+)
+def test_finer_growth_area_next_to_a_mesh_without_refinement(rows, start):
+    mesh = generate_rd(WEST, cell_size=32.0)
+    strip = box(OX + 256, OY, OX + 384, OY + 256)
+
+    result = grow_rd(mesh, [(strip, 3)], transition_rows=rows)
+
+    level_3 = box(OX + 256 + start, OY, OX + 384, OY + 256)
+    expected = generate_rd(WEST.union(strip), cell_size=32.0, refinement_areas=[(level_3, 3)],
+                           transition_rows=rows)  # fmt: skip
+    assert_same_cells(result.mesh, expected)
+    assert_existing_unchanged(result, mesh)
+    assert set(seam_levels(result)) == {(0, 0)}
+    assert new_findings(check(mesh), check(result.mesh)) == {}
+
+
 def test_growth_area_too_narrow_for_its_level_gives_cells_and_a_warning(caplog):
     mesh = generate_rd(WEST, cell_size=32.0, refinement_areas=[(WEST, 1)], transition_rows=1)
     narrow = box(OX + 256, OY, OX + 276, OY + 256)  # 20 m; level 3 starts 24 m out
