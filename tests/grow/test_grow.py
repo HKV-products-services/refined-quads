@@ -2,7 +2,8 @@ from collections import Counter
 
 import numpy as np
 import pytest
-from shapely import box
+from shapely import Point, box
+from shapely.affinity import rotate
 
 from golden.compare import assert_same_cells
 from golden.scenarios import SCENARIOS_BY_NAME, X0, Y0
@@ -13,6 +14,7 @@ from refined_quads import (
     GrowResult,
     InputError,
     Mesh,
+    MeshReport,
     check,
     grow,
     read_ugrid,
@@ -144,14 +146,6 @@ def test_finer_growth_area_raises_the_levels_without_moving_existing_nodes():
     assert max(check(result.mesh).cells_per_level) == 2
 
 
-def test_growing_finer_than_the_seam_is_not_supported_yet():
-    mesh = generate_rd(box(X0, Y0, X0 + 256, Y0 + 128), cell_size=32.0)
-    east = box(X0 + 256, Y0, X0 + 384, Y0 + 128)
-
-    with pytest.raises(NotImplementedError, match="not supported yet"):
-        grow_rd(mesh, [(east, 2)], transition_rows=1)
-
-
 def test_grown_mesh_read_back_from_ugrid_grows_again(base_mesh, tmp_path):
     first = grow_rd(base_mesh, [(EAST, 0)]).mesh
     write_ugrid(first, tmp_path / "first.nc")
@@ -214,9 +208,9 @@ WEST = box(OX, OY, OX + 256, OY + 256)
 NEXT = box(OX + 256, OY, OX + 768, OY + 256)
 
 
-def seam_levels(result: GrowResult) -> list[tuple[int, int]]:
+def seam_levels(result: GrowResult, report: MeshReport | None = None) -> list[tuple[int, int]]:
     """(existing level, new level) for every side an existing and a new cell share."""
-    levels = check(result.mesh).cell_levels
+    levels = (report or check(result.mesh)).cell_levels
     n = result.n_existing
     return [
         (int(levels[cells[0]]), int(levels[cells[1]]))
@@ -263,4 +257,87 @@ def test_overlapping_growth_areas_take_the_highest_level():
     expected = generate_rd(WEST.union(NEXT), cell_size=32.0,
                            refinement_areas=[(WEST, 1), (inner, 2)], transition_rows=1)  # fmt: skip
     assert_same_cells(result.mesh, expected)
+    assert check(result.mesh).is_valid
+
+
+# Issue 03: growth areas finer than the seam. From the seam (level 1, 16 m cells) the
+# new side gets one row of level 1, which takes the transition pattern, then the
+# transition rows of the steps to level 2 (8 m) and level 3 (4 m), at least one each;
+# the cells touching the level 3 area take its level too (4 m). So generate with the
+# level 3 area starting that far from the seam gives the same cells.
+@pytest.mark.parametrize(
+    ("rows", "start"),
+    [(0, 16 + 8 + 4 + 4), (1, 16 + 8 + 4 + 4), (2, 16 + 16 + 8 + 4), ([1, 2, 1], 16 + 16 + 4 + 4)],
+    ids=str,
+)
+def test_finer_growth_area_gets_the_transition_rows_on_the_new_side(rows, start):
+    seam_rows = rows if isinstance(rows, int) else rows[:1]
+    mesh = generate_rd(WEST, cell_size=32.0, refinement_areas=[(WEST, 1)],
+                       transition_rows=seam_rows)  # fmt: skip
+
+    strip = box(OX + 256, OY, OX + 384, OY + 256)
+
+    result = grow_rd(mesh, [(strip, 3)], transition_rows=rows)
+
+    level_3 = box(OX + 256 + start, OY, OX + 384, OY + 256)
+    areas = [(WEST, 1), (level_3, 3)]
+    expected = generate_rd(WEST.union(strip), cell_size=32.0, refinement_areas=areas,
+                           transition_rows=rows)  # fmt: skip
+    assert_same_cells(result.mesh, expected)
+    assert_existing_unchanged(result, mesh)
+    assert set(seam_levels(result)) == {(1, 1)}
+    assert new_findings(check(mesh), check(result.mesh)) == {}
+
+
+def test_growth_area_too_narrow_for_its_level_gives_cells_and_a_warning(caplog):
+    mesh = generate_rd(WEST, cell_size=32.0, refinement_areas=[(WEST, 1)], transition_rows=1)
+    narrow = box(OX + 256, OY, OX + 276, OY + 256)  # 20 m; level 3 starts 24 m out
+
+    result = grow_rd(mesh, [(narrow, 3)], transition_rows=1)
+
+    assert len(result.mesh.faces) > result.n_existing
+    new = check(result.mesh).cell_levels[result.n_existing :]
+    assert new.max() == 2
+    assert "growth area 0: its new cells near" in caplog.text
+    assert "reach level 2, not 3" in caplog.text
+    assert check(result.mesh).is_valid
+
+
+@pytest.mark.parametrize(("rows", "level"), [(0, 4), (1, 4), (2, 4), (1, 5)])
+def test_finer_growth_area_along_existing_cells_of_mixed_levels(rows, level):
+    top = box(OX, OY + 128, OX + 256, OY + 256)
+    mesh = generate_rd(WEST, cell_size=32.0, refinement_areas=[(top, 3)], transition_rows=rows)
+
+    strip = box(OX + 256, OY, OX + 320, OY + 256)  # 64 m: level 5 next to level 0 at 62 m
+
+    result = grow_rd(mesh, [(strip, level)], transition_rows=rows)
+
+    assert_existing_unchanged(result, mesh)
+    after = check(result.mesh)
+    pairs = seam_levels(result, after)
+    assert {old for old, _ in pairs} == {0, 1, 2, 3}
+    # No new square is finer than an existing square it shares a side with.
+    assert all(new <= old for old, new in pairs)
+    assert after.cell_levels[result.n_existing :].max() == level
+    assert new_findings(check(mesh), after) == {}
+    assert after.is_valid
+
+
+@pytest.mark.parametrize("shape", ["rotated", "circle", "around"])
+def test_finer_growth_areas_of_any_shape_keep_the_existing_cells(shape):
+    domain = box(OX, OY, OX + 250, OY + 230).difference(box(OX + 100, OY + 100, OX + 400, OY + 400))
+    corner = box(OX, OY, OX + 60, OY + 60)
+    mesh = generate_rd(domain, cell_size=32.0, refinement_areas=[(corner, 2)], transition_rows=1)
+    area = {
+        "rotated": rotate(box(OX + 230, OY, OX + 450, OY + 120), 25, origin=(OX + 250, OY)),
+        "circle": Point(OX + 280, OY + 50).buffer(110),
+        "around": box(OX - 60, OY - 60, OX + 310, OY + 290),
+    }[shape]
+
+    result = grow_rd(mesh, [(area, 3)], transition_rows=1)
+
+    assert_existing_unchanged(result, mesh)
+    assert all(new <= old for old, new in seam_levels(result))
+    assert check(result.mesh).cell_levels[result.n_existing :].max() == 3
+    assert new_findings(check(mesh), check(result.mesh)) == {}
     assert check(result.mesh).is_valid

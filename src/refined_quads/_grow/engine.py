@@ -21,10 +21,8 @@ from refined_quads._common.grid import Grid, Key, Leaf
 from refined_quads._common.progress import Callback as Progress
 from refined_quads._common.progress import Reporter
 from refined_quads._generate.areas import (
-    Candidates,
     make_valid,
     prepare_refinement_areas,
-    required_levels,
 )
 from refined_quads._generate.balance import balance_2_to_1, eliminate_t_junctions
 from refined_quads._generate.clip import _clip_cells
@@ -92,8 +90,7 @@ def grow_cells(
     InputError
         If the growth areas add no new cell.
     NotImplementedError
-        If the new cells would need an existing lattice square to change (a growth
-        area finer than the existing cells next to it).
+        If the new cells would still need an existing lattice square to change.
     RawRepairError
         If the orthogonality repair does not close.
     """
@@ -111,17 +108,16 @@ def grow_cells(
     if not start:
         raise InputError(_NO_NEW_AREA)
     # The existing squares along the new area count as refinement areas of their own
-    # level, so the new side gets the transition rows generate would lay around them.
+    # level, so a coarser growth area gets the transition rows generate would lay around
+    # them; towards a finer growth area the seam caps the level, so the transition rows
+    # lie on the new side.
     seam = _seam_squares(existing.leaves, start, grid)
     finer = [(geom, lvl) for geom, lvl in areas if lvl > 0]
-    growth = prepare_refinement_areas(finer, cell_size, transition_rows, report)
     seam_areas = [(grid.box(*leaf[:4]), leaf[4]) for leaf in seam if leaf[4] > 0]
     candidates = prepare_refinement_areas(finer + seam_areas, cell_size, transition_rows, report)
-    limit = _SeamLimit(seam, grid, growth)
+    limit = _SeamLimit(seam, grid, transition_rows)
     queue = existing_cells(start, grid, candidates)
     new_leaves = build_quadtree(queue, grid, candidates, report, limit=limit)
-    if limit.too_fine:
-        raise NotImplementedError(_frozen_message(limit.too_fine, grid))
 
     report(40, "Quad Grid: 2:1 balancing...")
     cell_dict = dict(old)
@@ -138,6 +134,7 @@ def grow_cells(
     selected = select_leaves(new, region, grid)
     if not selected:
         raise InputError(_NO_NEW_AREA)
+    _warn_short_of_level(areas, selected, grid)
     kept = [*existing.leaves, *selected]
     sides = split_sides({leaf[:4]: leaf[4] for leaf in kept}, kept)
     old_sides = split_sides(old, existing.leaves)
@@ -239,22 +236,38 @@ def _seam_squares(leaves: list[Leaf], start: list[Leaf], grid: Grid) -> list[Lea
 
 
 class _SeamLimit:
-    """Keep new squares from becoming finer than an existing square they share a side with.
+    """Cap the level of new squares by their distance to the seam.
 
-    A new square may split only when its children are not finer than every existing
-    square along its sides; otherwise those squares would get a midpoint on a side.
-    Squares that a growth area itself (not a seam square) wants finer than that are
-    recorded in ``too_fine``: growing finer than the seam is not supported yet.
+    Next to an existing square of level ``s`` a new square may not be finer than
+    ``s``, or the existing square would get a node in the middle of a side. Further
+    away the cap rises one level per band: a new square at lattice distance ``d``
+    from it may have level ``k + 1`` only when ``d >= B_k``, with ``B_s`` the side of
+    a square of level ``s`` (one row of level ``s``, which takes the transition
+    pattern towards the finer rows) and ``B_k = B_(k-1) + rows_k`` for ``k > s``,
+    ``rows_k`` being the transition rows of the step to level ``k`` (at least one) in
+    squares of that level. So the transition rows from the seam to a finer growth area
+    lie completely on the new side, and no square ends up finer than a neighbour
+    allows. Distances are exact, in lattice units.
     """
 
-    def __init__(self, seam: list[Leaf], grid: Grid, growth: Candidates) -> None:
-        self.grid = grid
-        self.growth = growth
-        keys = np.asarray([leaf[:4] for leaf in seam], dtype=np.int64).reshape(-1, 4)
-        self.boxes = grid.boxes(keys)
-        self.levels = np.asarray([leaf[4] for leaf in seam], dtype=np.int64)
-        self.tree = STRtree(self.boxes) if len(seam) else None
-        self.too_fine: list[Key] = []
+    def __init__(self, seam: list[Leaf], grid: Grid, transition_rows: Sequence[int]) -> None:
+        levels = grid.levels
+        capping = [leaf for leaf in seam if leaf[4] < levels]
+        self.keys = np.asarray([leaf[:4] for leaf in capping], dtype=np.int64).reshape(-1, 4)
+        self.levels = np.asarray([leaf[4] for leaf in capping], dtype=np.int64)
+        # bounds[s, k]: squared distance from a square of level s beyond which level k + 1
+        # is allowed; levels below s never bind.
+        bounds = np.zeros((levels + 1, levels), dtype=np.int64)
+        for s in range(levels):
+            b = 2 ** (levels - s)
+            for k in range(s, levels):
+                if k > s:
+                    b += max(transition_rows[k - 1], 1) * 2 ** (levels - k)
+                bounds[s, k] = b * b
+        self.bounds = bounds
+        reach = int(np.sqrt(bounds.max())) + 1 if levels else 0
+        self.reach = reach
+        self.tree = STRtree(_unit_boxes(self.keys)) if len(capping) else None
 
     def __call__(
         self, keys: NDArray[np.int64], level: NDArray[np.int64], req: NDArray[np.int64]
@@ -262,26 +275,56 @@ class _SeamLimit:
         """Tell which of these squares, which need a finer level, may split."""
         if self.tree is None:
             return np.ones(len(keys), dtype=bool)
-        boxes = self.grid.boxes(keys)
-        i, j = self.tree.query(boxes, predicate="touches")
-        shared = shapely.length(shapely.intersection(boxes[i], self.boxes[j])) > 0
+        i, j = self.tree.query(_unit_boxes(keys), predicate="dwithin", distance=self.reach)
+        a, b = keys[i], self.keys[j]
+        dx = np.maximum(0, np.maximum(b[:, 0] - a[:, 2], a[:, 0] - b[:, 2]))
+        dy = np.maximum(0, np.maximum(b[:, 1] - a[:, 3], a[:, 1] - b[:, 3]))
+        d2 = dx * dx + dy * dy
+        s = self.levels[j]
+        # Level k + 1 is allowed when d2 >= bounds[s, k]; the cap is s plus the bands passed.
+        passed = (d2[:, None] >= self.bounds[s]) & (np.arange(self.bounds.shape[1]) >= s[:, None])
+        pair_cap = s + passed.sum(axis=1)
         cap = np.full(len(keys), np.iinfo(np.int64).max, dtype=np.int64)
-        np.minimum.at(cap, i[shared], self.levels[j[shared]])
+        np.minimum.at(cap, i, pair_cap)
         allowed: NDArray[np.bool_] = level + 1 <= cap
-        blocked = np.flatnonzero(~allowed)
-        cands = self.growth.query(boxes[blocked]) if blocked.size else []
-        tested = [k for k, c in enumerate(cands) if c]
-        if tested:
-            rows = blocked[tested]
-            want, _, _ = required_levels(
-                boxes[rows],
-                np.zeros(len(rows), dtype=np.int64),
-                [cands[k] for k in tested],
-                self.growth.items,
-            )
-            too_fine = rows[want > cap[rows]]
-            self.too_fine += [(a, b, c, d) for a, b, c, d in keys[too_fine].tolist()]
         return allowed
+
+
+def _unit_boxes(keys: NDArray[np.int64]) -> NDArray[np.object_]:
+    """Return lattice squares as shapely boxes in lattice units."""
+    return np.asarray(shapely.box(keys[:, 0], keys[:, 1], keys[:, 2], keys[:, 3]), dtype=object)
+
+
+def _warn_short_of_level(
+    areas: list[tuple[BaseGeometry, int]], selected: list[Leaf], grid: Grid
+) -> None:
+    """Warn for each polygon of a growth area whose new cells do not reach its level.
+
+    Next to coarser existing cells the level rises through the transition rows; a
+    polygon too narrow to hold them keeps only coarser cells.
+    """
+    keys = np.asarray([leaf[:4] for leaf in selected], dtype=np.int64)
+    levels = np.asarray([leaf[4] for leaf in selected], dtype=np.int64)
+    boxes = grid.boxes(keys)
+    tree = STRtree(boxes)
+    for i, (geom, target) in enumerate(areas):
+        if target == 0:
+            continue
+        for part in shapely.get_parts(geom):
+            idx = tree.query(part, predicate="intersects")
+            idx = idx[shapely.area(shapely.intersection(boxes[idx], part)) > 0]
+            if not idx.size or levels[idx].max() >= target:
+                continue
+            x, y = shapely.union_all(boxes[idx]).representative_point().coords[0]
+            _log.warning(
+                "growth area %d: its new cells near (%.3f, %.3f) reach level %d, not %d; "
+                "the area is too narrow for the transition rows from the existing cells",
+                i,
+                x,
+                y,
+                int(levels[idx].max()),
+                target,
+            )
 
 
 def _frozen_message(keys: list[Key], grid: Grid) -> str:
@@ -291,8 +334,7 @@ def _frozen_message(keys: list[Key], grid: Grid) -> str:
     cy = grid.oy + (y0 + y1) / 2 * grid.unit
     return (
         f"the new cells would change {len(keys)} existing lattice squares, for example at "
-        f"({cx:.3f}, {cy:.3f}); growing finer than the existing cells next to the new area "
-        "is not supported yet"
+        f"({cx:.3f}, {cy:.3f}); growing next to these cells is not supported yet"
     )
 
 

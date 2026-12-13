@@ -46,7 +46,11 @@ def grow(
     nodes included: the transitions are made on the new side of the seam. There the
     existing squares count as refinement areas of their own level, so a coarser growth
     area gets the transition rows :func:`generate` would lay around them, and a new
-    square is never finer than an existing square it shares a side with.
+    square is never finer than an existing square it shares a side with. Towards a
+    finer growth area the level rises from the seam: one row at the level of the
+    existing square, which takes the transition pattern, then the transition rows of
+    every step (at least one each) up to the level of the area. A growth area too
+    narrow for that keeps coarser cells, with a logged warning that gives the location.
 
     Parameters
     ----------
@@ -86,9 +90,9 @@ def grow(
         For invalid areas, transition rows, CRS or water removal rule, and when the
         growth areas have no area outside the footprint or leave no new cell.
     NotImplementedError
-        If the new cells would need an existing cell to change, such as a growth area
-        finer than the existing cells next to it; growing finer than the seam is not
-        supported yet.
+        If the new cells would still need an existing cell to change; this can happen
+        where the footprint has a narrow notch with existing cells of different levels
+        on several sides.
     OrthogonalityRepairError
         If the orthogonality repair cannot close; it carries the raw mesh.
     Cancelled

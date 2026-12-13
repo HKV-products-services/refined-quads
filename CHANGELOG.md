@@ -17,9 +17,11 @@ input produces is at least a minor version.
   area, and water areas clip only new cells. On the new side of the seam the existing
   squares count as refinement areas of their own level: a coarser growth area gets the
   transition rows `generate` would lay around them, and no new square is finer than an
-  existing square it shares a side with. A growth area finer than the existing cells
-  next to it is not supported yet (`NotImplementedError`). `generate` and `refine` give
-  the same cells as before.
+  existing square it shares a side with. Towards a finer growth area the level rises
+  from the seam: one row at the level of the existing square, then the transition rows
+  of every step (at least one each) up to the level of the area; an area too narrow for
+  that keeps coarser cells, with a warning that gives the location. `generate` and
+  `refine` give the same cells as before.
 
 ## [0.6.0] - 2026-12-10
 
