@@ -47,8 +47,19 @@ _Avoid_: sliver, overgangsdriehoek, transition triangle
 
 **Footprint**:
 The area covered by the cells of an existing mesh; holes are not part of it.
-Refining never adds cells outside it.
+Refining never adds cells outside it; growing adds cells only outside it.
 _Avoid_: extent, mesh outline
+
+**Grow**:
+Adding cells to an existing mesh outside its footprint, while every existing cell
+stays exactly as it is, nodes included. The counterpart of refining, which stays
+inside the footprint.
+_Avoid_: extend, expand, uitbreiden (in code and docs)
+
+**Seam**:
+The sides of existing cells on the edge of the footprint that new cells of a grow
+border on. They stay whole: every seam side belongs to one existing and one new cell.
+_Avoid_: interface, join, naad (in code and docs)
 
 **Replacement map**:
 The record of a refine: which existing cells were removed and, for every new
@@ -69,6 +80,11 @@ _Avoid_: boundary, extent, model area
 A polygon paired with the refinement level its cells must reach; transition
 rows are added around it automatically.
 _Avoid_: refinement polygon, refine zone, refinement (as a shape)
+
+**Growth area**:
+A polygon paired with a refinement level, for a grow: its part outside the footprint
+gets new cells of that level, with transition rows on the new side of the seam.
+_Avoid_: extension area, refinement area (for a grow)
 
 **Water area**:
 An area where no 2D cells are kept, because the 1D network carries the flow there.
