@@ -54,6 +54,8 @@ The package is under construction. The API described here is not stable yet.
 - Refine an existing mesh, also one made by another program, with new refinement areas.
   The original input is not needed, and cells that do not change stay exactly as they
   are.
+- Grow an existing mesh outside its footprint, for example to extend a model area; every
+  existing cell stays exactly as it is.
 - Check a mesh for hanging nodes, 2:1 balance and FM orthogonality.
 - Read and write the UGRID net files that D-HYDRO and D-Flow FM use.
 
@@ -75,6 +77,6 @@ separate GDAL installation is needed. The package is tested on Windows and Linux
 - [Your first mesh](tutorial/first-mesh.qmd) walks through generating, checking and
   writing a mesh.
 - The how-to guides cover GIS layers, TOML files and the command line, water areas,
-  refining and D-HYDRO.
+  refining, growing and D-HYDRO.
 - The explanation pages describe the concepts.
 - The [API reference](reference/index.qmd) documents every public function.

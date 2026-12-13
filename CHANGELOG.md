@@ -26,6 +26,9 @@ input produces is at least a minor version.
   of a partly filled square (transition cells removed along water) are not supported yet
   (`NotImplementedError`); a mesh on one level has no such squares. `generate` and
   `refine` give the same cells as before.
+- `read_growth_areas` reads growth areas from a GIS layer, like `read_refinement_areas`
+  but with level 0 allowed.
+- Documentation: the how-to guide "Grow an existing mesh".
 
 ## [0.6.0] - 2026-12-10
 

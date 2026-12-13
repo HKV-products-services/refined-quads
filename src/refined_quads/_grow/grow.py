@@ -53,7 +53,8 @@ def grow(
     narrow for that keeps coarser cells, with a logged warning that gives the location.
     Empty lattice squares inside the footprint (a hole) are filled like those outside it.
     New cells that share no side with an existing cell (a loose part, such as a growth
-    area apart from the mesh) are kept, with a logged warning per part.
+    area apart from the mesh) are kept, with a logged warning per part. See the guide
+    [Grow an existing mesh](../how-to/grow.qmd).
 
     Parameters
     ----------

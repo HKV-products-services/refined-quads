@@ -26,6 +26,7 @@ website:
           - how-to/toml-cli.qmd
           - how-to/water-areas.qmd
           - how-to/refine.qmd
+          - how-to/grow.qmd
           - how-to/d-hydro.qmd
       - text: "Explanation"
         menu:
@@ -84,6 +85,7 @@ quartodoc:
       contents:
         - read_domain
         - read_refinement_areas
+        - read_growth_areas
         - read_water_areas
         - Areas
     - title: UGRID net files

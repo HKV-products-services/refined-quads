@@ -152,20 +152,66 @@ def read_refinement_areas(
         As :func:`read_domain`, and if the level column is missing or a level is
         missing, not an integer or below 1; the message names the feature.
     """
-    areas, fids, fields = _read_with_fields(source, layer, crs, "refinement area")
+    return _read_levelled(source, layer, level, crs, "refinement area", minimum=1)
+
+
+def read_growth_areas(
+    source: object,
+    layer: str | None = None,
+    *,
+    level: str | int,
+    crs: object = None,
+) -> Areas:
+    """Read growth areas for :func:`grow` from a GIS layer.
+
+    As :func:`read_refinement_areas`, but a level may be 0: new cells of the base cell
+    size.
+
+    Parameters
+    ----------
+    source : str, path-like or GeoDataFrame
+        A GeoPackage or shapefile, or an object with ``geometry`` and ``crs``
+        attributes such as a GeoDataFrame.
+    layer : str, optional
+        Layer name; required when the file has more than one layer.
+    level : str or int
+        Name of the column with the refinement level of each polygon, or one level
+        for all polygons.
+    crs : pyproj.CRS or str or int, optional
+        CRS of a layer that has none (see :func:`read_domain`).
+
+    Returns
+    -------
+    Areas
+        The polygons with their levels.
+
+    Raises
+    ------
+    InputError
+        As :func:`read_domain`, and if the level column is missing or a level is
+        missing, not an integer or below 0; the message names the feature.
+    """
+    return _read_levelled(source, layer, level, crs, "growth area", minimum=0)
+
+
+def _read_levelled(
+    source: object, layer: str | None, level: str | int, crs: object, what: str, minimum: int
+) -> Areas:
+    """Read polygons with a level per polygon (a column) or one level for all."""
+    areas, fids, fields = _read_with_fields(source, layer, crs, what)
     if isinstance(level, str):
         if level not in fields:
-            raise InputError(f"refinement areas: no column {level!r}; columns are {sorted(fields)}")
+            raise InputError(f"{what}s: no column {level!r}; columns are {sorted(fields)}")
         values: Sequence[object] = fields[level]
     else:
         values = [level] * len(areas.geometries)
     levels = []
     for fid, value in zip(fids, values, strict=True):
         number = _integer(value)
-        if number is None or number < 1:
+        if number is None or number < minimum:
             raise InputError(
-                f"refinement area (feature {fid}): the level must be an integer of at least "
-                f"1, got {value!r}"
+                f"{what} (feature {fid}): the level must be an integer of at least "
+                f"{minimum}, got {value!r}"
             )
         levels.append(number)
     return Areas(areas.geometries, areas.crs, tuple(levels))

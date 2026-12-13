@@ -12,7 +12,9 @@ from refined_quads import (
     InputError,
     check,
     generate,
+    grow,
     read_domain,
+    read_growth_areas,
     read_refinement_areas,
     read_water_areas,
 )
@@ -206,3 +208,52 @@ def test_geodataframe_feature_without_geometry_is_named():
 def test_geodataframe_as_refinement_areas_needs_its_levels():
     with pytest.raises(InputError, match="read_refinement_areas"):
         generate_rd(DOMAIN, cell_size=25.0, refinement_areas=FakeGeoDataFrame(AREAS, RD))
+
+
+def test_growth_areas_take_level_0_from_a_column_or_one_value(tmp_path):
+    path = tmp_path / "grow.gpkg"
+    write_layer(path, "grow", AREAS, fields={"level": np.array([0, 2], dtype=np.int32)})
+
+    from_column = read_growth_areas(path, level="level")
+    one_value = read_growth_areas(path, level=0)
+
+    assert from_column.levels == (0, 2)
+    assert one_value.levels == (0, 0)
+    assert from_column.crs == CRS.from_user_input(RD)
+
+
+@pytest.mark.parametrize("bad", [-1.0, 2.5, np.nan])
+def test_invalid_growth_level_names_the_feature(tmp_path, bad):
+    path = tmp_path / "grow.gpkg"
+    write_layer(path, "grow", AREAS, fields={"level": np.array([0.0, bad])})
+
+    with pytest.raises(InputError, match=r"growth area \(feature 2\).*at least 0"):
+        read_growth_areas(path, level="level")
+
+
+def test_missing_growth_level_column_raises_input_error(tmp_path):
+    path = tmp_path / "grow.gpkg"
+    write_layer(path, "grow", AREAS, fields={"level": np.array([0, 1], dtype=np.int32)})
+
+    with pytest.raises(InputError, match=r"growth areas: no column 'niveau'"):
+        read_growth_areas(path, level="niveau")
+
+
+def test_refinement_areas_still_refuse_level_0(tmp_path):
+    path = tmp_path / "refine.gpkg"
+    write_layer(path, "refine", AREAS, fields={"level": np.array([0, 1], dtype=np.int32)})
+
+    with pytest.raises(InputError, match=r"refinement area \(feature 1\).*at least 1"):
+        read_refinement_areas(path, level="level")
+
+
+def test_growth_areas_from_a_geopackage_grow_a_mesh(tmp_path):
+    west = box(X0, Y0, X0 + 300, Y0 + 400)
+    east = box(X0 + 300, Y0, X0 + 600, Y0 + 400)
+    path = tmp_path / "grow.gpkg"
+    write_layer(path, "grow", [east], fields={"level": np.array([0], dtype=np.int32)})
+    mesh = generate_rd(west, cell_size=25.0)
+
+    result = grow(mesh, read_growth_areas(path, level="level"), transition_rows=1)
+
+    assert_same_cells(result.mesh, generate_rd(shapely.union(west, east), cell_size=25.0))

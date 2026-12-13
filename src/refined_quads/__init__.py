@@ -10,7 +10,13 @@ from refined_quads._check.check import MeshReport, check
 from refined_quads._generate.clip import clip_cells
 from refined_quads._generate.generate import generate
 from refined_quads._grow.grow import grow
-from refined_quads._io.gis import Areas, read_domain, read_refinement_areas, read_water_areas
+from refined_quads._io.gis import (
+    Areas,
+    read_domain,
+    read_growth_areas,
+    read_refinement_areas,
+    read_water_areas,
+)
 from refined_quads._io.ugrid import read_ugrid, write_ugrid
 from refined_quads._refine.refine import refine
 from refined_quads.errors import (
@@ -49,6 +55,7 @@ __all__ = [
     "generate",
     "grow",
     "read_domain",
+    "read_growth_areas",
     "read_refinement_areas",
     "read_ugrid",
     "read_water_areas",
