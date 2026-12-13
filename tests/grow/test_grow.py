@@ -2,6 +2,8 @@ from collections import Counter
 
 import numpy as np
 import pytest
+from hypothesis import assume, given, settings
+from hypothesis import strategies as st
 from shapely import Point, Polygon, box
 from shapely.affinity import rotate
 
@@ -448,3 +450,58 @@ def test_growth_area_under_water_raises():
 
     with pytest.raises(InputError, match="no new cells are left"):
         grow_rd(mesh, [(NEXT, 0)], transition_rows=1, water_areas=[NEXT.buffer(10)])
+
+
+# Issue 05: water holes in a mesh on one level are filled again; partly filled lattice
+# squares (transition cells partly removed along water) are not completed.
+circles = st.tuples(
+    st.integers(min_value=0, max_value=256),
+    st.integers(min_value=0, max_value=256),
+    st.integers(min_value=15, max_value=60),
+)
+
+
+@settings(max_examples=6, deadline=None, derandomize=True)
+@given(
+    level=st.sampled_from([0, 1]),
+    water=st.lists(circles, min_size=1, max_size=3),
+    rule=st.sampled_from(list(WATER_RULES)),
+)
+def test_growing_over_water_holes_gives_the_mesh_without_water(level, water, rule):
+    areas = [(WEST, level)] if level else []
+    kw = {"cell_size": 32.0, "refinement_areas": areas, "transition_rows": 1}
+    waters = [Point(OX + x, OY + y).buffer(r) for x, y, r in water]
+    full = generate_rd(WEST, **kw)
+    holed = generate_rd(WEST, water_areas=waters, water_removal=rule, **kw)
+    assume(len(holed.faces) < len(full.faces))
+    cover = [(w.buffer(40).intersection(WEST), level) for w in waters]
+
+    result = grow_rd(holed, cover, transition_rows=1)
+
+    assert_same_cells(result.mesh, full)
+    assert_existing_unchanged(result, holed)
+
+
+def partly_clipped_mesh() -> Mesh:
+    """A mesh with a level 2 east half, its transition squares partly clipped by water."""
+    fine = box(OX + 128, OY, OX + 256, OY + 256)
+    water = box(OX + 40, OY + 60, OX + 104, OY + 200)
+    return generate_rd(WEST, cell_size=32.0, refinement_areas=[(fine, 2)], transition_rows=1,
+                       water_areas=[water], water_removal="centre")  # fmt: skip
+
+
+def test_growing_next_to_partly_filled_squares_is_not_supported():
+    mesh = partly_clipped_mesh()
+    water = box(OX + 40, OY + 60, OX + 104, OY + 200)
+
+    with pytest.raises(NotImplementedError, match="only partly filled"):
+        grow_rd(mesh, [(water, 1)], transition_rows=1)
+
+
+def test_mesh_with_partly_filled_squares_grows_elsewhere():
+    mesh = partly_clipped_mesh()
+
+    result = grow_rd(mesh, [(NEXT, 2)], transition_rows=1)
+
+    assert_existing_unchanged(result, mesh)
+    assert new_findings(check(mesh), check(result.mesh)) == {}

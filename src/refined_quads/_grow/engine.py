@@ -134,6 +134,7 @@ def grow_cells(
     selected = select_leaves(new, region, grid)
     if not selected:
         raise InputError(_NO_NEW_AREA)
+    _check_partial_squares(existing, selected, grid)
     _warn_short_of_level(areas, selected, grid)
     kept = [*existing.leaves, *selected]
     sides = split_sides({leaf[:4]: leaf[4] for leaf in kept}, kept)
@@ -335,6 +336,32 @@ class _SeamLimit:
         np.minimum.at(cap, i, pair_cap)
         allowed: NDArray[np.bool_] = level + 1 <= cap
         return allowed
+
+
+def _check_partial_squares(existing: Existing, selected: list[Leaf], grid: Grid) -> None:
+    """Refuse new squares along the empty part of a partly filled existing square.
+
+    A lattice square whose cells were partly removed (by the water clip) keeps its
+    gap; with new cells around it the gap could become a closable hole. Completing
+    such squares is not supported.
+    """
+    if existing.partial is None or existing.footprint is None:
+        return
+    missing = shapely.difference(existing.partial, existing.footprint)
+    if missing.is_empty:
+        return
+    boxes = grid.boxes(np.asarray([leaf[:4] for leaf in selected], dtype=np.int64))
+    near = boxes[shapely.intersects(missing, boxes)]
+    meet = shapely.intersection(missing, near)
+    along = near[(shapely.area(meet) > 0) | (shapely.length(meet) > 0)]
+    if not len(along):
+        return
+    x, y = shapely.intersection(missing, along[0]).representative_point().coords[0]
+    raise NotImplementedError(
+        f"{len(along)} new lattice squares border existing squares that are only partly "
+        f"filled (cells removed along water), for example near ({x:.3f}, {y:.3f}); "
+        "completing such squares is not supported: keep the growth areas away from them"
+    )
 
 
 def _unit_boxes(keys: NDArray[np.int64]) -> NDArray[np.object_]:

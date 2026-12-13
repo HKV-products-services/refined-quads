@@ -94,9 +94,11 @@ def grow(
         For invalid areas, transition rows, CRS or water removal rule, and when the
         growth areas have no area outside the footprint or leave no new cell.
     NotImplementedError
-        If the new cells would still need an existing cell to change; this can happen
-        where the footprint has a narrow notch with existing cells of different levels
-        on several sides.
+        If new cells would border the empty part of an existing lattice square that is
+        only partly filled (transition cells removed along water); completing such
+        squares is not supported. Also if the new cells would still need an existing
+        cell to change, which can happen where the footprint has a narrow notch with
+        existing cells of different levels on several sides.
     OrthogonalityRepairError
         If the orthogonality repair cannot close; it carries the raw mesh.
     Cancelled
