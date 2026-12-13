@@ -64,11 +64,12 @@ quartodoc:
     include_classes: true
     include_functions: true
   sections:
-    - title: Generate, refine and check
+    - title: Generate, refine, grow and check
       desc: Everything public is available from the top-level package `refined_quads`.
       contents:
         - generate
         - refine
+        - grow
         - check
         - MeshReport
         - clip_cells
@@ -78,6 +79,7 @@ quartodoc:
         - Lattice
         - RefineResult
         - ReplacementMap
+        - GrowResult
     - title: GIS input
       contents:
         - read_domain

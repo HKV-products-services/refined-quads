@@ -7,6 +7,17 @@ input produces is at least a minor version.
 
 ## [Unreleased]
 
+### Added
+
+- `grow` adds cells to an existing mesh where growth areas (polygons with a refinement
+  level, 0 or higher) lie outside its footprint. Every existing cell stays exactly as it
+  is: `GrowResult.mesh` starts with the faces of the existing mesh, in their order and
+  with their node indices, and every existing node keeps its index; `n_existing` tells
+  where the new faces start. New squares are kept whole where they overlap a growth
+  area, and water areas clip only new cells. A growth area finer than the existing cells
+  next to it is not supported yet (`NotImplementedError`). `generate` and `refine` give
+  the same cells as before.
+
 ## [0.6.0] - 2026-12-10
 
 ### Added

@@ -1,0 +1,209 @@
+from collections import Counter
+
+import numpy as np
+import pytest
+from shapely import box
+
+from golden.compare import assert_same_cells
+from golden.scenarios import SCENARIOS_BY_NAME, X0, Y0
+from handmade import CLEAN, RD, generate_rd, mesh_from_cells
+from refined_quads import (
+    Areas,
+    Cancelled,
+    GrowResult,
+    InputError,
+    Mesh,
+    check,
+    grow,
+    read_ugrid,
+    write_ugrid,
+)
+
+BASE = SCENARIOS_BY_NAME["cell_size_32"]
+KW = {"cell_size": BASE.cell_size, "transition_rows": BASE.transition_rows}
+# The domain of the scenario ends at x = 900; its lattice squares reach x = 928.
+EAST = box(X0 + 900, Y0 + 100, X0 + 1100, Y0 + 600)
+
+
+@pytest.fixture(scope="module")
+def base_mesh():
+    return generate_rd(BASE.domain, refinement_areas=BASE.refinement_areas, **KW)
+
+
+def grow_rd(mesh, areas, **kwargs):
+    kwargs.setdefault("transition_rows", BASE.transition_rows)
+    return grow(mesh, areas, crs=RD, **kwargs)
+
+
+def assert_existing_unchanged(result: GrowResult, mesh: Mesh) -> None:
+    """The first faces and nodes of the result are those of the mesh, bit for bit."""
+    n, width = mesh.faces.shape
+    assert result.n_existing == n
+    np.testing.assert_array_equal(result.mesh.faces[:n, :width], mesh.faces)
+    assert (result.mesh.faces[:n, width:] == -1).all()
+    np.testing.assert_array_equal(result.mesh.nodes[: len(mesh.nodes)], mesh.nodes)
+
+
+def edges_of(mesh: Mesh) -> dict[tuple[int, int], list[int]]:
+    """Cells per edge, the edge as sorted node indices."""
+    cells: dict[tuple[int, int], list[int]] = {}
+    for i, face in enumerate(mesh.faces):
+        f = face[face >= 0].tolist()
+        for a, b in zip(f, f[1:] + f[:1], strict=True):
+            cells.setdefault((min(a, b), max(a, b)), []).append(i)
+    return cells
+
+
+def new_findings(before, after):
+    """Findings of ``check`` on the result that it did not report on the input."""
+    found = {}
+    for name in ("off_lattice_nodes", "duplicate_nodes", "split_edges", "hanging_nodes",
+                 "balance_violations", "non_orthogonal_edges", "closable_holes"):  # fmt: skip
+        old = Counter(map(tuple, np.round(getattr(before, name), 6).tolist()))
+        new = Counter(map(tuple, np.round(getattr(after, name), 6).tolist()))
+        if new - old:
+            found[name] = sorted(new - old)
+    for name in ("clockwise_cells", "unrecognised_cells"):
+        extra = set(getattr(after, name).tolist()) - set(getattr(before, name).tolist())
+        if extra:
+            found[name] = sorted(extra)
+    return found
+
+
+def test_grow_at_the_level_of_the_seam_equals_generate_of_the_union(base_mesh):
+    result = grow_rd(base_mesh, [(EAST, 0)])
+
+    expected = generate_rd(
+        BASE.domain.union(EAST), refinement_areas=BASE.refinement_areas, **KW
+    )
+    assert_same_cells(result.mesh, expected)
+    assert len(result.mesh.faces) > len(base_mesh.faces)
+
+
+def test_existing_faces_and_nodes_stay_bit_for_bit(base_mesh):
+    result = grow_rd(base_mesh, [(EAST, 0)])
+
+    assert_existing_unchanged(result, base_mesh)
+    assert result.mesh.crs == base_mesh.crs
+    assert result.mesh.lattice == base_mesh.lattice
+
+
+def test_unused_and_duplicate_nodes_keep_their_index():
+    mesh = mesh_from_cells(CLEAN)
+    # Add an unused node and a second node on the lattice point of node 0.
+    nodes = np.vstack([mesh.nodes, [[990.0, 1990.0]], mesh.nodes[:1]])
+    mesh = Mesh(nodes, mesh.faces, mesh.lattice)
+
+    result = grow(mesh, [(box(1008, 2000, 1012, 2004), 1)])
+
+    assert_existing_unchanged(result, mesh)
+    assert len(result.mesh.faces) == len(mesh.faces) + 4
+    assert check(result.mesh).is_valid
+
+
+def test_seam_sides_belong_to_one_existing_and_one_new_cell(base_mesh):
+    result = grow_rd(base_mesh, [(EAST, 0)])
+    n = result.n_existing
+
+    old_edges = edges_of(base_mesh)
+    boundary = {edge for edge, cells in old_edges.items() if len(cells) == 1}
+    new_edges = edges_of(result.mesh)
+    assert max(len(cells) for cells in new_edges.values()) == 2
+    seam = [edge for edge in boundary if len(new_edges[edge]) == 2]
+    assert seam
+    for edge in seam:
+        old, new = sorted(new_edges[edge])
+        assert old < n <= new
+    report = check(result.mesh)
+    assert len(report.hanging_nodes) == 0
+    assert report.is_valid
+
+
+def test_check_reports_nothing_new(base_mesh):
+    result = grow_rd(base_mesh, [(EAST, 0)])
+
+    found = new_findings(check(base_mesh), check(result.mesh))
+    assert found == {}
+
+
+def test_growth_area_inside_the_footprint_raises(base_mesh):
+    inside = box(X0 + 400, Y0 + 300, X0 + 500, Y0 + 400)
+
+    with pytest.raises(InputError, match="no area outside the footprint"):
+        grow_rd(base_mesh, [(inside, 0)])
+
+
+def test_finer_growth_area_raises_the_levels_without_moving_existing_nodes():
+    mesh = generate_rd(box(X0, Y0, X0 + 256, Y0 + 128), cell_size=32.0)
+    far = box(X0 + 600, Y0, X0 + 700, Y0 + 64)  # no seam: no transition needed
+
+    result = grow_rd(mesh, [(far, 2)], transition_rows=1)
+
+    assert result.mesh.lattice.levels == 2
+    assert result.mesh.lattice.unit == 8.0
+    assert_existing_unchanged(result, mesh)
+    assert check(result.mesh).is_valid
+    assert max(check(result.mesh).cells_per_level) == 2
+
+
+def test_growing_finer_than_the_seam_is_not_supported_yet():
+    mesh = generate_rd(box(X0, Y0, X0 + 256, Y0 + 128), cell_size=32.0)
+    east = box(X0 + 256, Y0, X0 + 384, Y0 + 128)
+
+    with pytest.raises(NotImplementedError, match="not supported yet"):
+        grow_rd(mesh, [(east, 2)], transition_rows=1)
+
+
+def test_grown_mesh_read_back_from_ugrid_grows_again(base_mesh, tmp_path):
+    first = grow_rd(base_mesh, [(EAST, 0)]).mesh
+    write_ugrid(first, tmp_path / "first.nc")
+    south = box(X0 + 100, Y0 - 200, X0 + 1000, Y0)
+
+    second = grow_rd(read_ugrid(tmp_path / "first.nc"), [(south, 0)])
+
+    expected = generate_rd(
+        BASE.domain.union(EAST).union(south), refinement_areas=BASE.refinement_areas, **KW
+    )
+    assert_same_cells(second.mesh, expected)
+    assert check(second.mesh).is_valid
+
+
+def test_areas_with_a_crs_are_transformed_to_the_mesh(base_mesh):
+    areas = Areas((EAST,), RD, (0,))
+
+    result = grow(base_mesh, areas, transition_rows=BASE.transition_rows)
+
+    assert_same_cells(result.mesh, grow_rd(base_mesh, [(EAST, 0)]).mesh)
+
+
+def test_mesh_without_crs_takes_plain_geometries():
+    mesh = mesh_from_cells(CLEAN)
+
+    result = grow(mesh, [(box(1008, 2000, 1012, 2004), 1)])
+
+    assert result.mesh.crs is None
+
+
+@pytest.mark.parametrize(
+    ("areas", "message"),
+    [
+        ([], "at least one growth area"),
+        ([(box(1008, 2000, 1012, 2004), -1)], "at least 0"),
+        ([(box(1008, 2000, 1012, 2004), 1.5)], "at least 0"),
+        ([box(1008, 2000, 1012, 2004)], "pair"),
+    ],
+)
+def test_invalid_growth_areas_raise(areas, message):
+    with pytest.raises(InputError, match=message):
+        grow(mesh_from_cells(CLEAN), areas)
+
+
+def test_progress_reports_and_can_cancel(base_mesh):
+    calls = []
+    grow_rd(base_mesh, [(EAST, 0)], progress=lambda f, m: calls.append(f))
+    assert calls
+    assert calls == sorted(calls)
+    assert calls[-1] == 1.0
+
+    with pytest.raises(Cancelled):
+        grow_rd(base_mesh, [(EAST, 0)], progress=lambda f, m: True)

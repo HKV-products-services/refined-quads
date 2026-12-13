@@ -232,3 +232,22 @@ class RefineResult:
 
     mesh: Mesh
     replacement_map: ReplacementMap
+
+
+@dataclass(frozen=True, eq=False)
+class GrowResult:
+    """The result of :func:`grow`.
+
+    Attributes
+    ----------
+    mesh : Mesh
+        The grown mesh.
+    n_existing : int
+        Number of cells of the existing mesh. The first ``n_existing`` faces of
+        ``mesh`` are the faces of the existing mesh, in the same order and with the
+        same node indices; every node of the existing mesh keeps its index and
+        coordinate. New faces and nodes come after them.
+    """
+
+    mesh: Mesh
+    n_existing: int
